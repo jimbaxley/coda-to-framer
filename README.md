@@ -99,6 +99,38 @@ Use `SyncTableToFramer` for full-table sync:
 The action returns quickly with a pending message like `Sync ⏳ Accepted (job: ...)`.
 Use the returned job ID with `GetSyncStatus(...)` when you want to poll for completion.
 
+### Full-table freshness checks
+
+For a full-table sync launched from a canvas button, pass a freshness column and mode so the worker waits until the Coda API snapshot has settled before syncing the whole collection. This is useful when a newly added row appears before a laggy field, such as an image URL, is API-visible.
+
+```coda
+SyncTableToFramer(
+  "https://coda-to-framer-node.vercel.app/api/sync",
+  thisTable.[Framer Project URL],
+  thisTable.[Source Table ID],
+  thisTable.[Collection Name],
+  "Short Name",
+  500,
+  true,
+  true,
+  0,
+  "",
+  "",
+  "",
+  "",
+  "",
+  "",
+  "",
+  true,
+  "GraphicURL",
+  "nonblank",
+  5,
+  1500
+)
+```
+
+Use `freshnessMode: "nonblank"` when every synced row should have that column filled before Framer writes. Other supported modes are `"any-nonblank"` and `"stable"`.
+
 Use `SyncRowToFramer` for single-row sync (for button actions, including `ModifyRows()` workflows):
 
 ```coda
@@ -116,6 +148,35 @@ Use `SyncRowToFramer` for single-row sync (for button actions, including `Modify
 `SyncRowToFramer` accepts either:
 - API row ID (`i-...`) if you have it, or
 - a unique slug selector value (recommended) from the same column used by `slugFieldId`.
+
+### Freshness anchor mode
+
+For row buttons that run immediately after an edit, pass a freshness anchor so the worker waits until the Coda API snapshot contains one known-current value before it writes to Framer.
+
+```coda
+SyncRowToFramer(
+   "https://coda-to-framer-node.vercel.app/api/sync",
+   thisTable.[Framer Project URL],
+   thisTable.[Source Table ID],
+   thisTable.[Collection Name],
+   "Short Name",
+   thisRow.[Short Name],
+   false,
+   0,
+   "",
+   "",
+   "",
+   "",
+   "",
+   true,
+   "Title",
+   thisRow.Title,
+   5,
+   1500
+)
+```
+
+The final four parameters are `freshnessColumnIdOrName`, `freshnessExpectedValue`, `freshnessMaxAttempts`, and `freshnessDelayMs`. If the Coda API value does not match before attempts run out, the worker fails before writing stale data to Framer.
 
 ### Parameters
 
@@ -137,6 +198,10 @@ Use `SyncRowToFramer` for single-row sync (for button actions, including `Modify
 - Status Column ID (name or ID)
 - Message Column ID (reserved)
 - Source Status Column ID (reserved)
+- Freshness Column ID/Name
+- Freshness Expected Value
+- Freshness Max Attempts
+- Freshness Delay (ms)
 
 ### Full parameter reference
 
@@ -172,6 +237,10 @@ Use `SyncRowToFramer` for single-row sync (for button actions, including `Modify
 - **Status Column ID** (optional): Target status column name or ID for callback writes
 - **Message Column ID** (optional): Target detailed message column ID for callback writes
 - **Source Status Column ID** (optional): Optional source-row status mirror column ID
+- **Freshness Column ID/Name** (optional): Column to use as a known-current anchor before syncing
+- **Freshness Expected Value** (optional): Value that the Coda API snapshot must match before syncing
+- **Freshness Max Attempts** (optional): Maximum freshness checks before failing
+- **Freshness Delay (ms)** (optional): Delay between freshness checks
 
 `DeleteRowFromFramer`
 
