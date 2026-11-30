@@ -1517,6 +1517,15 @@ pack.addFormula({
     coda.makeParameter({ type: coda.ParameterType.String, name: "changeNote", description: "What changed (for registrant update notices)", optional: true }),
     coda.makeParameter({ type: coda.ParameterType.String, name: "candidateId", description: "CandidateID (for the website)", optional: true }),
     coda.makeParameter({ type: coda.ParameterType.Boolean, name: "publish", description: "Publish the website after updating it (default true)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.Boolean, name: "createEaEvent", description: "Create the EA event if the row doesn't have one yet", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "eaLocations", description: "EA locations, separated by semicolons (each becomes a choice on the form)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "eaRoles", description: "EA roles, separated by semicolons (default: the event type's usual role)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "eaEventType", description: "EA event type, if different from Type (e.g. Hybrid)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.Boolean, name: "eaDryRun", description: "Show what would be created in EA without creating it", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.Markdown, name: "confirmationEmail", description: "Confirmation Email text (rich text, sent as Markdown)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.Markdown, name: "confirmationExtras", description: "Conf Email Extras text (rich text, sent as Markdown)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "confirmationSubject", description: "Confirmation email subject (e.g. the event type's Conf Email Subject from Event Templates)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.Markdown, name: "confirmationPage", description: "Confirmation Page text shown after signup (rich text, sent as Markdown)", optional: true }),
   ],
   resultType: coda.ValueType.String,
   execute: async (
@@ -1525,7 +1534,8 @@ pack.addFormula({
       startDate, startTime, endDate, endTime,
       location, exactAddress, zoomLink, description, graphicUrl,
       eaUrl, eaEventId, externalSignupUrl, live, notOnEvents, capacity, changeNote,
-      candidateId, publish,
+      candidateId, publish, createEaEvent, eaLocations, eaRoles, eaEventType, eaDryRun,
+      confirmationEmail, confirmationExtras, confirmationSubject, confirmationPage,
     ],
     context,
   ) => {
@@ -1563,6 +1573,15 @@ pack.addFormula({
       capacity: typeof capacity === "number" ? capacity : undefined,
       changeNote: optionalText(changeNote),
       candidateId: optionalText(candidateId),
+      createEaEvent: createEaEvent ?? undefined,
+      eaLocations: optionalText(eaLocations),
+      eaRoles: optionalText(eaRoles),
+      eaEventType: optionalText(eaEventType),
+      eaDryRun: eaDryRun ?? undefined,
+      confirmationEmail: optionalText(confirmationEmail),
+      confirmationExtras: optionalText(confirmationExtras),
+      confirmationSubject: optionalText(confirmationSubject),
+      confirmationPage: optionalText(confirmationPage),
     };
 
     let response: coda.FetchResponse<any>;
