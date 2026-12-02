@@ -1504,8 +1504,8 @@ pack.addFormula({
     coda.makeParameter({ type: coda.ParameterType.Date, name: "endDate", description: "End date (defaults to start date)", optional: true }),
     coda.makeParameter({ type: coda.ParameterType.String, name: "endTime", description: "End time as text", optional: true }),
     coda.makeParameter({ type: coda.ParameterType.String, name: "location", description: "Public location (city or area)", optional: true }),
-    coda.makeParameter({ type: coda.ParameterType.String, name: "exactAddress", description: "Exact address (shown to registrants only)", optional: true }),
-    coda.makeParameter({ type: coda.ParameterType.String, name: "zoomLink", description: "Zoom link for virtual events (shown to registrants only)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "exactAddress", description: "Exact address (registrants only). For several locations, one line each: \"Wake Forest: 123 Main St\"", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "zoomLink", description: "Zoom link (registrants at the Zoom location only)", optional: true }),
     coda.makeParameter({ type: coda.ParameterType.Markdown, name: "description", description: "Event description (rich text, sent as Markdown)", optional: true }),
     coda.makeParameter({ type: coda.ParameterType.String, name: "graphicUrl", description: "Graphic image URL", optional: true }),
     coda.makeParameter({ type: coda.ParameterType.String, name: "eaUrl", description: "EA signup form URL", optional: true }),
@@ -1526,6 +1526,7 @@ pack.addFormula({
     coda.makeParameter({ type: coda.ParameterType.Markdown, name: "confirmationExtras", description: "Conf Email Extras text (rich text, sent as Markdown)", optional: true }),
     coda.makeParameter({ type: coda.ParameterType.String, name: "confirmationSubject", description: "Confirmation email subject (e.g. the event type's Conf Email Subject from Event Templates)", optional: true }),
     coda.makeParameter({ type: coda.ParameterType.Markdown, name: "confirmationPage", description: "Confirmation Page text shown after signup (rich text, sent as Markdown)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "revealLocation", description: "When registrants see the exact address: 3 Days Before, 1 Day Before, 2 Hours Before (blank = right away)", optional: true }),
   ],
   resultType: coda.ValueType.String,
   execute: async (
@@ -1536,6 +1537,7 @@ pack.addFormula({
       eaUrl, eaEventId, externalSignupUrl, live, notOnEvents, capacity, changeNote,
       candidateId, publish, createEaEvent, eaLocations, eaRoles, eaEventType, eaDryRun,
       confirmationEmail, confirmationExtras, confirmationSubject, confirmationPage,
+      revealLocation,
     ],
     context,
   ) => {
@@ -1582,6 +1584,7 @@ pack.addFormula({
       confirmationExtras: optionalText(confirmationExtras),
       confirmationSubject: optionalText(confirmationSubject),
       confirmationPage: optionalText(confirmationPage),
+      revealLocation: optionalText(revealLocation),
     };
 
     let response: coda.FetchResponse<any>;
@@ -1618,5 +1621,136 @@ pack.addFormula({
     if (result.timeOrLocationChanged) parts.push("time or location changed");
     if (Array.isArray(result.warnings) && result.warnings.length) parts.push(`warnings: ${result.warnings.join("; ")}`);
     return parts.join(" · ");
+  },
+});
+
+// ---------------------------------------------------------------------------
+// SendRowToEa: creates the row's EA event (or links one that already exists)
+// and writes EA Event ID, EA Event Link and EA Status back to the row. Safe to
+// run twice, so a Coda automation can call it. Goes through the worker's
+// /api/convex-push with action "sendToEa".
+// ---------------------------------------------------------------------------
+
+pack.addFormula({
+  name: "SendRowToEa",
+  description:
+    "Create this row's event in EveryAction, or update its name, date and times if it's already there. Writes EA Event ID, EA Event Link and EA Status back to the row.",
+  isAction: true,
+  parameters: [
+    coda.makeParameter({ type: coda.ParameterType.String, name: "workerUrl", description: "Worker URL (e.g., https://coda-to-framer-node.vercel.app)" }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "tableIdOrName", description: "Coda table ID or name" }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "rowId", description: "thisRow.RowId() or the API row ID (i-abc123); used when the button can't tell" }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "name", description: "Event name (EA event name)" }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "shortName", description: "Short Name (EA calendar name, 12 characters max)" }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "type", description: "Event type (EA event type)" }),
+    coda.makeParameter({ type: coda.ParameterType.Date, name: "startDate", description: "Start date" }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "startTime", description: "Start time as text, e.g. thisRow.StartTime.ToText()" }),
+    coda.makeParameter({ type: coda.ParameterType.Date, name: "endDate", description: "End date (defaults to start date)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "endTime", description: "End time as text", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "location", description: "Location text; becomes the EA location (found by exact name, or created)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.Markdown, name: "description", description: "Description (sent to EA as plain text)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "eaEventId", description: "The row's EA Event ID, if it has one (then its name, date and times are updated instead)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "eaLocations", description: "Several EA locations, separated by semicolons (Social and Hybrid only); overrides location", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "eaRoles", description: "EA roles, separated by semicolons (default: the roles recent events of this type used)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.String, name: "eaEventType", description: "EA event type, if different from Type (e.g. Hybrid)", optional: true }),
+    coda.makeParameter({ type: coda.ParameterType.Boolean, name: "dryRun", description: "Only show what would be created (in EA Status)", optional: true }),
+  ],
+  resultType: coda.ValueType.String,
+  execute: async (
+    [
+      workerUrl, tableIdOrName, rowIdParam, name, shortName, type,
+      startDate, startTime, endDate, endTime, location, description,
+      eaEventId, eaLocations, eaRoles, eaEventType, dryRun,
+    ],
+    context,
+  ) => {
+    const docId = context.invocationLocation?.docId;
+    if (!docId) throw new coda.UserVisibleError("Could not determine document ID");
+    const invocation = context.invocationLocation as unknown as { rowId?: string } | undefined;
+    const rowId = invocation?.rowId || String(rowIdParam || "").trim();
+    if (!rowId) throw new coda.UserVisibleError("Could not determine row ID");
+
+    const timeZone = context.timezone || "America/New_York";
+    let base = String(workerUrl || "").trim().replace(/\/+$/, "");
+    if (base.endsWith("/api/sync")) base = base.slice(0, -"/api/sync".length);
+    if (!base) throw new coda.UserVisibleError("workerUrl is required");
+
+    const values = {
+      name: optionalText(name),
+      shortName: optionalText(shortName),
+      type: optionalText(type),
+      startDate: formatDateInZone(startDate, timeZone),
+      startTime: optionalText(startTime),
+      endDate: formatDateInZone(endDate, timeZone),
+      endTime: optionalText(endTime),
+      location: optionalText(location),
+      description: optionalText(description),
+      eaEventId: optionalText(eaEventId),
+      eaLocations: optionalText(eaLocations),
+      eaRoles: optionalText(eaRoles),
+      eaEventType: optionalText(eaEventType),
+      eaDryRun: dryRun ?? undefined,
+    };
+
+    let response: coda.FetchResponse<any>;
+    try {
+      response = await context.fetcher.fetch({
+        method: "POST",
+        url: `${base}/api/convex-push`,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sendToEa", docId, tableIdOrName, rowId, requestId: createRequestId(), values }),
+      });
+    } catch (error: any) {
+      const body = error?.body;
+      const message = (body && (body.error || body.message)) || error?.message || "Unknown error";
+      throw new coda.UserVisibleError(`Send to EA failed (${error?.statusCode ?? "?"}): ${message}`);
+    }
+    const result = response.body || {};
+    if (typeof result.message !== "string") {
+      throw new coda.UserVisibleError(`Send to EA failed: ${result.error || "Unknown error"}`);
+    }
+    const extra = Array.isArray(result.warnings) && result.warnings.length ? ` Warnings: ${result.warnings.join("; ")}` : "";
+    return result.message + extra;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// SendResultsToConvex: asks Convex to re-import All Results, apply staff
+// decisions from Result Matches, re-match names to EA VAN IDs and write the
+// matches back to Result Matches. Goes through the worker's
+// /api/convex-results (a pack can only reach one domain).
+// ---------------------------------------------------------------------------
+
+pack.addFormula({
+  name: "SendResultsToConvex",
+  description:
+    "Send this season's results to the app: Convex re-imports All Results, matches names to EA, and fills Result Matches in about a minute.",
+  isAction: true,
+  parameters: [
+    coda.makeParameter({ type: coda.ParameterType.String, name: "workerUrl", description: "Worker URL (e.g., https://coda-to-framer-node.vercel.app); /api/convex-results is used" }),
+    coda.makeParameter({ type: coda.ParameterType.Number, name: "season", description: "Season year (defaults to this year)", optional: true }),
+  ],
+  resultType: coda.ValueType.String,
+  execute: async ([workerUrl, season], context) => {
+    let base = String(workerUrl || "").trim().replace(/\/+$/, "");
+    if (base.endsWith("/api/sync")) base = base.slice(0, -"/api/sync".length);
+    if (!base) throw new coda.UserVisibleError("workerUrl is required");
+
+    let response: coda.FetchResponse<any>;
+    try {
+      response = await context.fetcher.fetch({
+        method: "POST",
+        url: `${base}/api/convex-results`,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(season ? { season } : {}),
+      });
+    } catch (error: any) {
+      const body = error?.body;
+      const message = (body && (body.error || body.message)) || error?.message || "Unknown error";
+      throw new coda.UserVisibleError(`Send results failed (${error?.statusCode ?? "?"}): ${message}`);
+    }
+    const result = response.body || {};
+    if (!result.ok) throw new coda.UserVisibleError(`Send results failed: ${result.error || "Unknown error"}`);
+    return `Sent ${result.season} results. Result Matches updates in about a minute.`;
   },
 });
